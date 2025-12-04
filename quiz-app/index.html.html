@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI画像識別クイズ</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; margin: 0; padding: 20px; background-color: #f4f4f4; }
+        .container { max-width: 600px; margin: 0 auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        img { max-width: 100%; height: auto; border-radius: 5px; margin-bottom: 20px; display: block; margin-left: auto; margin-right: auto; }
+        .hidden-img { background-color: black; width: 100%; height: 300px; display: flex; align-items: center; justify-content: center; color: white; }
+        button { font-size: 18px; padding: 15px 30px; margin: 10px; width: 80%; cursor: pointer; border: none; border-radius: 5px; background-color: #007BFF; color: white; }
+        button:hover { background-color: #0056b3; }
+        button.secondary { background-color: #6c757d; }
+        .screen { display: none; }
+        .active { display: block; }
+        .checkbox-group { text-align: left; margin: 15px 0; }
+        label { display: block; margin-bottom: 10px; padding: 10px; background: #eee; border-radius: 5px; }
+        textarea { width: 100%; height: 60px; }
+        h2 { color: #333; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- スタート画面 -->
+    <div id="start-screen" class="screen active">
+        <h1>画像識別実験</h1>
+        <p>これから表示される画像が「AI」か「実写」か回答してください。</p>
+        <p>実験グループを選択してください：</p>
+        <button onclick="startExperiment('A')">グループA（3秒間画像が表示されます）</button>
+        <button onclick="startExperiment('B')">グループB（時間無制限）</button>
+    </div>
+
+    <!-- クイズ画面 -->
+    <div id="quiz-screen" class="screen">
+        <h2 id="q-number">Q1</h2>
+        <div id="image-container">
+            <!-- 画像はここに表示されます -->
+        </div>
+        <p>この画像はどちらですか？</p>
+        <button onclick="answer('AI')">AI画像</button>
+        <button onclick="answer('実写')">実写（写真）</button>
+    </div>
+
+    <!-- アンケート画面 -->
+    <div id="survey-screen" class="screen">
+        <h2>事後アンケート</h2>
+        
+        <p><strong>Q. AI画像だと判断した決め手は何ですか？</strong><br><small>（複数回答可 / 全て実写だと思った場合は選択不要）</small></p>
+        <div class="checkbox-group" id="reason-ai">
+            <label><input type="checkbox" value="光や影の違和感"> 光や影の違和感</label>
+            <label><input type="checkbox" value="質感の不自然さ"> 質感の不自然さ（ツルツルしている等）</label>
+            <label><input type="checkbox" value="細部の破綻"> 細部の破綻（指や文字の歪み）</label>
+            <label><input type="checkbox" value="色彩の過剰な完璧さ"> 色彩の過剰な完璧さ</label>
+            <label><input type="checkbox" value="物理的な矛盾"> 物理的な矛盾（構造がおかしい）</label>
+            <label style="display:flex; align-items:center; gap:10px;">
+    その他: <input type="text" id="other-ai-text" placeholder="理由を記入" style="flex:1; padding:5px;">
+</label>
+        </div>
+
+        <p><strong>Q. 実写だと判断した決め手は何ですか？</strong><br><small>（複数回答可 / 全てAIだと思った場合は選択不要）</small></p>
+        <div class="checkbox-group" id="reason-real">
+            <label><input type="checkbox" value="自然なノイズや粗さ"> 自然なノイズや粗さ</label>
+            <label><input type="checkbox" value="細部のリアリティ"> 細部のリアリティ（汚れや不完全さ）</label>
+            <label><input type="checkbox" value="情報の正確さ"> 文字や記号の正確さ</label>
+            <label><input type="checkbox" value="光の反射の自然さ"> 光の反射や透過の自然さ</label>
+            <label style="display:flex; align-items:center; gap:10px;">
+    その他: <input type="text" id="other-real-text" placeholder="理由を記入" style="flex:1; padding:5px;">
+</label>
+        </div>
+
+        <button onclick="finishSurvey()">回答を送信する</button>
+    </div>
+
+    <!-- 終了画面 -->
+    <div id="end-screen" class="screen">
+        <h2>ご協力ありがとうございました</h2>
+        <textarea id="result-data" readonly></textarea>
+        <button onclick="copyToClipboard()">結果をコピーする</button>
+        <p><small>※スクリーンショットを撮って送っても構いません</small></p>
+    </div>
+</div>
+
+<script>
+    // ★★★ここにGASのURLを貼り付けてください★★★
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbxT77K5ubb2XfcctPL1orbrc9KO69FI3Kf-Ki9ux8U8D1twapTHdPt_bCU52KJ4iSZMAQ/exec";
+   
+   // 問題データ
+    const questions = [
+        { src: 'img1.jpg', correct: 'AI', label: '海岸' },
+        { src: 'img2.jpg', correct: '実写', label: '寿司' },
+        { src: 'img3.jpg', correct: 'AI', label: '東京駅' },
+        { src: 'img4.jpg', correct: 'AI', label: '竹林' },
+        { src: 'img5.jpg', correct: '実写', label: '観覧車' }
+    ];
+
+    let currentGroup = '';
+    let currentIndex = 0;
+    let results = [];
+    let timer = null;
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    function startExperiment(group) {
+        currentGroup = group;
+        currentIndex = 0;
+        results = [];
+        showScreen('quiz-screen');
+        loadQuestion();
+    }
+
+    function loadQuestion() {
+        if (currentIndex >= questions.length) {
+            showScreen('survey-screen');
+            return;
+        }
+
+        const q = questions[currentIndex];
+        document.getElementById('q-number').textContent = `Q${currentIndex + 1} / ${questions.length}`;
+        const container = document.getElementById('image-container');
+        
+        container.innerHTML = `<img src="${q.src}" id="target-img" alt="Question Image">`;
+
+        if (currentGroup === 'A') {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+                const img = document.getElementById('target-img');
+                if (img) {
+                    container.innerHTML = '<div class="hidden-img">画像表示終了<br>回答してください</div>';
+                }
+            }, 3000); 
+        }
+    }
+
+    function answer(choice) {
+        if (timer) clearTimeout(timer);
+        results.push(choice); // 単純に選んだ選択肢だけ保存
+        currentIndex++;
+        loadQuestion();
+    }
+
+    // データを送信する関数
+    function finishSurvey() {
+        const btn = document.querySelector('#survey-screen button');
+        btn.disabled = true;
+        btn.textContent = "送信中...";
+
+        // AIの理由を取得（チェックボックス）
+        let listAI = Array.from(document.querySelectorAll('#reason-ai input[type="checkbox"]:checked')).map(e => e.value);
+        // AIの理由（その他の記述）を取得
+        const otherAI = document.getElementById('other-ai-text').value.trim();
+        if (otherAI) {
+            listAI.push(`その他(${otherAI})`); // 「その他(入力内容)」という形で追加
+        }
+
+        // 実写の理由を取得（チェックボックス）
+        let listReal = Array.from(document.querySelectorAll('#reason-real input[type="checkbox"]:checked')).map(e => e.value);
+        // 実写の理由（その他の記述）を取得
+        const otherReal = document.getElementById('other-real-text').value.trim();
+        if (otherReal) {
+            listReal.push(`その他(${otherReal})`);
+        }
+
+        // 配列を文字列に結合
+        const reasonsAI = listAI.join(', ');
+        const reasonsReal = listReal.join(', ');
+
+        // 送信データ作成
+        const sendData = {
+            group: currentGroup,
+            results: results,
+            reasonAI: reasonsAI,
+            reasonReal: reasonsReal
+        };
+
+        // GASへ送信
+        fetch(GAS_URL, {
+            method: 'POST',
+            mode: 'no-cors', // これ重要
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(sendData)
+        }).then(() => {
+            // 送信完了後の処理
+            document.getElementById('result-data').value = "データが正常に送信されました。\nご協力ありがとうございました。";
+            showScreen('end-screen');
+        }).catch(err => {
+            alert("送信に失敗しました。");
+            console.error(err);
+            btn.disabled = false;
+            btn.textContent = "回答を送信する";
+        });
+    }
+
+    // コピーボタンは不要になるのでアラートだけ出す
+    function copyToClipboard() {
+        alert("すでにデータは送信されています。そのまま画面を閉じてください。");
+    }
+</script>
+</body>
+</html>
